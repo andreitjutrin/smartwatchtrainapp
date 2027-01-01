@@ -41,16 +41,19 @@ Tile states (see `design/tile-states.png`):
 - **No trains**: `No direct trains / in the next 2 hours`.
 - **Error** (bad key, service down): `Can't load trains` in red, the reason in grey, `Tap to retry`.
 
-### App (next 10+ trains, scrollable)
+### App (about 4 hours of trains, scrollable)
 Opened by tapping the tile. It opens straight away with the tile's data, then refreshes.
 - A list you scroll with the bezel or by swiping; the rows scale down towards the screen edges.
 - Header: the direction in amber.
 - Each train is a card with two lines:
   - Line 1: `07:32 → 08:05` and the journey time `33m` on the right.
-  - Line 2: platform · status · operator, plus the number of stops for slow trains, e.g. `P3 · On time · LNR · 6 stops`.
+  - Line 2: platform · status · operator · number of stops (`direct` if none), e.g. `P3 · On time · LNR · 6 stops`.
   - Delayed: the departure and line 2 in amber, e.g. `7 min late (07:54)`. Cancelled: the whole card in red, with the times struck through.
+- **Tap a card** for that train's stops: a second scrollable screen with station names and times.
+- More trains load as you scroll. There is no *Later trains* button.
 - End of list: `Updated 07:31`, a **Refresh** button (amber) and a **Swap** button (`⇄ Euston → MK`).
-- Shows 2 hours ahead, up to 10 trains.
+- Aims to show every direct train in about the next 4 hours (roughly 25, to be tested: see section 4).
+- App mockups in `design/app.svg` do not show these changes yet.
 
 ### Direction
 - Automatic by time of day: **before 12:00 → MK → Euston**, **from 12:00 → Euston → MK**.
@@ -84,10 +87,10 @@ flowchart LR
 | Component | Job |
 |---|---|
 | `TrainTileService` | Draws the 6-row tile. Tracks tile enter/leave events so it only fetches while the tile is on screen. Tap targets: header → swap, body → open the app. |
-| `TrainActivity` | A scrolling list of up to 10 trains, with Refresh and Swap. Bezel scrolling. |
+| `TrainActivity` | A scrolling list of about 4 hours of trains, a stops screen per train, Refresh and Swap. Bezel scrolling. |
 | `DirectionPolicy` | Picks MKC→EUS or EUS→MKC from the clock, plus the override until the next switch. Stored in preferences. |
 | `DeparturesRepository` | A single place for data. Serves from a 60 s memory cache, otherwise fetches. Saves the last good result to disk for offline display and instant start-up. Drops trains that have departed. |
-| `LdbClient` | Calls the Live Departure Board `GetDepBoardWithDetails` for station `MKC` with `filterCrs=EUS`, `filterType=to`, `numRows=10`, `timeWindow=120` (or the reverse). Parses the JSON into `Departure`. |
+| `LdbClient` | Calls the Live Departure Board `GetDepBoardWithDetails` for station `MKC` with `filterCrs=EUS`, `filterType=to`, `numRows=10`, `timeWindow=120` (or the reverse). The app makes further calls with a later `timeOffset` and merges them, dropping duplicates. Parses the JSON into `Departure`. |
 | `Departure` (model) | `std`, `etd`, `platform`, `operator`, `isCancelled`, `arrival` (at the destination, from the calling points: `et`/`at`, else `st`), `stops`, and `durationMin` (computed). |
 
 ### Data source
@@ -136,7 +139,21 @@ sequenceDiagram
 ## 3. Tech
 Kotlin; Wear OS min SDK 30, target 36. Tiles 1.4 + ProtoLayout 1.2, Compose for Wear OS material 1.4 (`ScalingLazyColumn`, rotary input), `HttpURLConnection` with `org.json` (no extra libraries), and kotlinx coroutines. Unit tests for duration maths, direction policy and JSON parsing, using a recorded sample response.
 
-## 4. Open questions (for review)
+## 4. To test once we have the API key
+**How many trains, and how far ahead, can we get?** This decides whether the watch can be used to plan the return to Milton Keynes, or a later journey, by scrolling.
+
+| Test | Expected (unconfirmed) |
+|---|---|
+| Rows returned by one `GetDepBoardWithDetails` call | 10; one third-party project suggests 25 |
+| Largest `timeOffset` accepted | under 120 minutes |
+| Furthest departure reachable by chaining calls | about 4 hours ahead |
+| Trains listed in that span, peak and off-peak, both directions | about 25 at most |
+
+Record the results here and set the app's list length from them.
+
+**Next-day journeys:** the live board is not expected to reach tomorrow. Planning the next day from the watch would need a timetable data source, still to be researched.
+
+## 5. Open questions (for review)
 1. Should the direction switch at 12:00, or at a different time?
 2. In the app, should there be a *Fast only* filter (Avanti), or just the journey time?
 3. Should the stations be configurable, or stay fixed MKC ⇄ EUS?
