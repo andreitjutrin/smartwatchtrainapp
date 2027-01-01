@@ -61,7 +61,9 @@ class TrainTileService : TileService() {
             if (clicked == ID_SWAP) Repository.swap()
             val d = Repository.direction()
             val cached = Repository.cached(d)
-            val fetch = clicked == ID_REFRESH || clicked == ID_SWAP || cached.fetchedAt == null
+            val tapped = clicked == ID_REFRESH || clicked == ID_SWAP
+            // Automatic fetch only when there's no list at all, and not again within a minute of a failure.
+            val fetch = tapped || (cached.fetchedAt == null && !Repository.inBackoff())
             val board = if (fetch) Repository.tileBoard(d) else cached
             Log.i("Trains", "tile request: clicked='$clicked' ${d.name} fetch=$fetch trains=${board.trains.size} error=${board.error}")
             tile(board, requestParams.deviceConfiguration)
@@ -79,8 +81,8 @@ class TrainTileService : TileService() {
         val timeline = TimelineBuilders.Timeline.Builder()
         // Entries change at each upcoming departure (the train drops off) and when the list goes stale.
         val staleAt = board.fetchedAt?.let { it + STALE_MS }
-        val bounds = (board.trains.take(ROWS + 1).map { it.effectiveDep + 30_000 } + listOfNotNull(staleAt))
-            .filter { it > System.currentTimeMillis() }.distinct().sorted()
+        val bounds = (board.trains.map { it.leavesAt } + listOfNotNull(staleAt))
+            .filter { it > System.currentTimeMillis() }.distinct().sorted().take(MAX_ENTRIES - 1)
         for (i in 0..bounds.size) {
             val start = if (i == 0) null else bounds[i - 1]
             val end = bounds.getOrNull(i)
@@ -181,6 +183,12 @@ class TrainTileService : TileService() {
                 col.addContent(text("Tap to retry", s.sp(18f), GREY_SUB, s.dp(30f)))
                 col.setModifiers(clickable(ID_REFRESH, refresh, "Retry"))
             }
+            stale || board.fetchedAt == null -> {
+                // Every cached train has left (or nothing fetched yet): don't claim there are no trains.
+                col.addContent(Spacer.Builder().setHeight(s.dp(100f)).build())
+                col.addContent(text("Tap to refresh", s.sp(28f), GREY_1, s.dp(38f)))
+                col.setModifiers(clickable(ID_REFRESH, refresh, "Refresh trains"))
+            }
             else -> {
                 col.addContent(Spacer.Builder().setHeight(s.dp(70f)).build())
                 col.addContent(text("No direct trains", s.sp(28f), GREY_1, s.dp(38f)))
@@ -265,6 +273,9 @@ class TrainTileService : TileService() {
 
         /** After this the tile's list dims and asks for a tap to refresh. */
         const val STALE_MS = 5 * 60_000L
+
+        /** Timeline entries per tile (one per departure); plenty for a few hours of trains. */
+        private const val MAX_ENTRIES = 30
         const val ID_OPEN = "open"
 
         private const val WHITE = 0xFFFFFFFF.toInt()

@@ -22,6 +22,7 @@ import java.time.ZonedDateTime
 object Repository {
     private const val TAG = "Trains"
     const val CACHE_MS = 60_000L
+    private const val MIN_FORCED_MS = 10_000L
 
     private lateinit var prefs: SharedPreferences
     private val mutex = Mutex()
@@ -32,21 +33,32 @@ object Repository {
 
     private data class Entry(val trains: List<Departure>, val fetchedAt: Long, val full: Boolean)
 
-    private val memory = HashMap<Direction, Entry>()
+    // Read by the app on the main thread and written by fetches on other threads.
+    private val memory = java.util.concurrent.ConcurrentHashMap<Direction, Entry>()
 
+    /** When the last fetch failed; automatic (not tapped) fetches wait [RETRY_MS] after a failure. */
+    @Volatile private var lastFailureAt = 0L
+    const val RETRY_MS = 60_000L
+
+    @Synchronized
     fun init(context: Context) {
         if (::prefs.isInitialized) return
-        prefs = context.applicationContext.getSharedPreferences("trains", Context.MODE_PRIVATE)
         source = if (BuildConfig.RAIL_API_KEY.isNotBlank() && BuildConfig.RAIL_API_URL.isNotBlank())
-            LdbHttpSource(BuildConfig.RAIL_API_URL, BuildConfig.RAIL_API_KEY)
+            runCatching<DepartureSource> { LdbHttpSource(BuildConfig.RAIL_API_URL, BuildConfig.RAIL_API_KEY) }
+                .getOrElse { MisconfiguredSource(it.message ?: "bad API settings") }
         else SampleSource()
+        prefs = context.applicationContext.getSharedPreferences("trains", Context.MODE_PRIVATE)
     }
+
+    /** True if an automatic fetch should wait because the last one failed less than a minute ago. */
+    fun inBackoff(nowMs: Long = System.currentTimeMillis()) = nowMs - lastFailureAt < RETRY_MS
 
     // ---- direction ------------------------------------------------------------------------------------------
 
     private fun override(): DirectionPolicy.Override? {
         val d = prefs.getString("override_dir", null) ?: return null
-        return DirectionPolicy.Override(Direction.valueOf(d), prefs.getLong("override_until", 0))
+        val dir = runCatching { Direction.valueOf(d) }.getOrNull() ?: return null
+        return DirectionPolicy.Override(dir, prefs.getLong("override_until", 0))
     }
 
     fun direction(now: ZonedDateTime = ZonedDateTime.now(LONDON)): Direction =
@@ -82,11 +94,19 @@ object Repository {
         mutex.withLock {
             val now = System.currentTimeMillis()
             val have = memory[d]
-            if (!force && have != null && now - have.fetchedAt < CACHE_MS && (have.full || !full)) {
-                return@withLock cached(d, now)
+            val age = have?.let { now - it.fetchedAt }
+            if (age != null && (have.full || !full)) {
+                // Served from cache: always within 60 s, and even a forced Refresh at most every 10 s.
+                if (age < (if (force) MIN_FORCED_MS else CACHE_MS)) return@withLock cached(d, now)
             }
             val results = coroutineScope {
-                plan.map { q -> async { runCatching { source.board(q) } } }.map { it.await() }
+                plan.map { q ->
+                    async {
+                        try { Result.success(source.board(q)) }
+                        catch (c: kotlinx.coroutines.CancellationException) { throw c } // don't save a half-finished fetch
+                        catch (e: Exception) { Result.failure(e) }
+                    }
+                }.map { it.await() }
             }
             val ok = results.mapNotNull { it.getOrNull() }
             if (ok.isEmpty()) {
@@ -95,13 +115,15 @@ object Repository {
                     is IOException -> ErrorKind.OFFLINE
                     else -> ErrorKind.UNAVAILABLE
                 }
-                Log.w(TAG, "fetch failed: $kind", results.first().exceptionOrNull())
+                lastFailureAt = System.currentTimeMillis()
+                Log.w(TAG, "fetch failed: $kind (${results.first().exceptionOrNull()?.javaClass?.simpleName})")
                 return@withLock cached(d, now).copy(error = kind)
             }
             if (ok.size < results.size) Log.w(TAG, "${results.size - ok.size} of ${results.size} calls failed")
             if (FetchPlan.hitCap(plan, results.map { it.getOrNull().orEmpty() })) {
                 Log.w(TAG, "a 30-minute window returned the 9-train cap: a train may be missing")
             }
+            lastFailureAt = 0
             val merged = FetchPlan.merge(ok, System.currentTimeMillis())
             val entry = Entry(merged, System.currentTimeMillis(), full)
             memory[d] = entry

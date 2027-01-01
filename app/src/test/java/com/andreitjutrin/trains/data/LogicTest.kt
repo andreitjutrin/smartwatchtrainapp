@@ -168,4 +168,38 @@ class LogicTest {
         // Reaches beyond 3 hours.
         assertTrue(merged.last().scheduledDep - now > 3 * 3_600_000L)
     }
+
+    // ---- safety ---------------------------------------------------------------------------------------------
+
+    @Test fun lateWithoutEstimateStaysPastItsScheduledTime() {
+        val t = board().first { it.id == "noestimate1" } // due 08:05, "Delayed"
+        assertFalse(t.hasLeft(at(2027, 1, 4, 8, 20).toInstant().toEpochMilli()))
+        assertTrue(t.hasLeft(at(2027, 1, 4, 8, 36).toInstant().toEpochMilli()))
+    }
+
+    @Test fun rowLeavesThirtySecondsAfterExpectedDeparture() {
+        val t = board().first { it.id == "late1" } // expected 08:01
+        val dep = at(2027, 1, 4, 8, 1).toInstant().toEpochMilli()
+        assertFalse(t.hasLeft(dep + 29_000))
+        assertTrue(t.hasLeft(t.leavesAt))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun refusesPlainHttp() {
+        LdbHttpSource("http://example.invalid/api", "key")
+    }
+
+    @Test fun misconfiguredSourceFailsAsKeyProblem() = kotlinx.coroutines.test.runTest {
+        val e = runCatching { MisconfiguredSource("bad").board(FetchPlan.tile(Direction.TO_MK).first()) }.exceptionOrNull()
+        assertEquals(ErrorKind.KEY, (e as ApiException).kind)
+    }
+
+    @Test fun garbageResponseIsAnErrorNotACrash() {
+        val e = runCatching { LdbParser.parse("<html>Service unavailable</html>", Direction.TO_LONDON, at(2027, 1, 4, 7, 0)) }
+        assertTrue(e.isFailure) // Repository maps this to "National Rail unavailable"
+    }
+
+    @Test fun emptyBoardIsEmptyList() {
+        assertTrue(LdbParser.parse("""{"generatedAt":"2027-01-04T07:00:00+00:00"}""", Direction.TO_LONDON, at(2027, 1, 4, 7, 0)).isEmpty())
+    }
 }

@@ -146,7 +146,7 @@ private fun TrainScreen() {
             item { Message(statusText(board), if (board.error == ErrorKind.OFFLINE) AMBER else GREY_SUB, s) }
             item {
                 WideChip("Refresh", AMBER, Color.Black, s) {
-                    later = emptyList(); laterState = LaterState.IDLE; refreshCount++
+                    if (!loading) { later = emptyList(); laterState = LaterState.IDLE; refreshCount++ }
                 }
             }
             item {

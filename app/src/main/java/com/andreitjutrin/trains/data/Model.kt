@@ -57,8 +57,17 @@ data class Departure(
         else -> shownArr?.let { ((it - effectiveDep) / 60_000).toInt() }
     }
 
-    /** Has it left, according to the watch clock? A cancelled train goes at its scheduled time. */
-    fun hasLeft(nowMs: Long): Boolean = effectiveDep < nowMs - 30_000
+    /**
+     * When the row should disappear, by the watch clock: 30 s after the expected departure. A cancelled train goes
+     * at its scheduled time. A train that's late with no estimate hasn't left at its scheduled time, so it stays
+     * for up to 30 minutes after it (the next fetch updates it).
+     */
+    val leavesAt: Long get() = when (status) {
+        Status.LATE_NO_ESTIMATE -> scheduledDep + 30 * 60_000L
+        else -> effectiveDep + 30_000L
+    }
+
+    fun hasLeft(nowMs: Long): Boolean = nowMs >= leavesAt
 
     /** Short operator name for the app cards. */
     val operatorShort: String get() = when {
