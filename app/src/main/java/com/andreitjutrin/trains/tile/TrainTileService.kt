@@ -1,0 +1,276 @@
+package com.andreitjutrin.trains.tile
+
+import android.util.Log
+import androidx.wear.protolayout.ActionBuilders
+import androidx.wear.protolayout.ColorBuilders.argb
+import androidx.wear.protolayout.DeviceParametersBuilders
+import androidx.wear.protolayout.DimensionBuilders.dp
+import androidx.wear.protolayout.DimensionBuilders.expand
+import androidx.wear.protolayout.DimensionBuilders.sp
+import androidx.wear.protolayout.LayoutElementBuilders
+import androidx.wear.protolayout.LayoutElementBuilders.Box
+import androidx.wear.protolayout.LayoutElementBuilders.Column
+import androidx.wear.protolayout.LayoutElementBuilders.LayoutElement
+import androidx.wear.protolayout.LayoutElementBuilders.Row
+import androidx.wear.protolayout.LayoutElementBuilders.Spacer
+import androidx.wear.protolayout.LayoutElementBuilders.Text
+import androidx.wear.protolayout.ModifiersBuilders
+import androidx.wear.protolayout.ResourceBuilders
+import androidx.wear.protolayout.TimelineBuilders
+import androidx.wear.tiles.EventBuilders
+import androidx.wear.tiles.RequestBuilders
+import androidx.wear.tiles.TileBuilders
+import androidx.wear.tiles.TileService
+import com.andreitjutrin.trains.app.TrainActivity
+import com.andreitjutrin.trains.data.Board
+import com.andreitjutrin.trains.data.Departure
+import com.andreitjutrin.trains.data.ErrorKind
+import com.andreitjutrin.trains.data.Repository
+import com.andreitjutrin.trains.data.Status
+import com.andreitjutrin.trains.ui.Fmt
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.guava.future
+
+/**
+ * The 6-row tile (DESIGN.md, Tile). Fetches only while it is on screen: an enter event asks for an update,
+ * and while visible the tile refreshes every 60 s. Off screen it serves the cached list, and timeline entries
+ * drop trains as they leave without any fetch.
+ */
+class TrainTileService : TileService() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override fun onCreate() {
+        super.onCreate()
+        Repository.init(this)
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTileEnterEvent(requestParams: EventBuilders.TileEnterEvent) {
+        lastEnter = System.currentTimeMillis()
+        if (!Repository.isFresh(Repository.direction())) getUpdater(this).requestUpdate(javaClass)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTileLeaveEvent(requestParams: EventBuilders.TileLeaveEvent) {
+        lastLeave = System.currentTimeMillis()
+    }
+
+    override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> =
+        scope.future {
+            val clicked = requestParams.currentState.lastClickableId
+            if (clicked == ID_SWAP) Repository.swap()
+            val d = Repository.direction()
+            val visible = isVisible() || clicked.isNotEmpty()
+            val board = if (visible || Repository.cached(d).fetchedAt == null) Repository.tileBoard(d)
+            else Repository.cached(d)
+            Log.i("Trains", "tile: ${d.name} visible=$visible trains=${board.trains.size} error=${board.error}")
+            tile(board, requestParams.deviceConfiguration, visible)
+        }
+
+    override fun onTileResourcesRequest(
+        requestParams: RequestBuilders.ResourcesRequest,
+    ): ListenableFuture<ResourceBuilders.Resources> =
+        Futures.immediateFuture(ResourceBuilders.Resources.Builder().setVersion(RESOURCES_VERSION).build())
+
+    // ---- layout -----------------------------------------------------------------------------------------------
+
+    private fun tile(board: Board, device: DeviceParametersBuilders.DeviceParameters, visible: Boolean): TileBuilders.Tile {
+        val s = Scale(device.screenWidthDp.toFloat())
+        val timeline = TimelineBuilders.Timeline.Builder()
+        // One entry per upcoming departure, so trains drop off as they leave, even with no new fetch.
+        val bounds = board.trains.take(ROWS).map { it.effectiveDep + 30_000 }
+        for (i in 0..bounds.size) {
+            val start = if (i == 0) null else bounds[i - 1]
+            val end = bounds.getOrNull(i)
+            val shown = if (start == null) board else board.copy(trains = board.trains.filterNot { it.hasLeft(start) })
+            val entry = TimelineBuilders.TimelineEntry.Builder().setLayout(
+                LayoutElementBuilders.Layout.Builder().setRoot(root(shown, s)).build()
+            )
+            if (start != null || end != null) {
+                val v = TimelineBuilders.TimeInterval.Builder()
+                if (start != null) v.setStartMillis(start)
+                if (end != null) v.setEndMillis(end)
+                entry.setValidity(v.build())
+            }
+            timeline.addTimelineEntry(entry.build())
+        }
+        return TileBuilders.Tile.Builder()
+            .setResourcesVersion(RESOURCES_VERSION)
+            .setFreshnessIntervalMillis(if (visible) Repository.CACHE_MS else 0)
+            .setTileTimeline(timeline.build())
+            .build()
+    }
+
+    /** Sizes from DESIGN.md are on a 480 px canvas; scale them to the screen. */
+    private class Scale(screenDp: Float) {
+        val f = screenDp / 480f
+        fun dp(px: Float) = androidx.wear.protolayout.DimensionBuilders.dp(px * f)
+        fun sp(px: Float) = androidx.wear.protolayout.DimensionBuilders.sp(px * f)
+    }
+
+    private fun root(board: Board, s: Scale): LayoutElement {
+        val col = Column.Builder()
+            .setWidth(expand())
+            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+            .addContent(Spacer.Builder().setHeight(s.dp(42f)).build())
+            .addContent(header(board, s))
+            .addContent(Spacer.Builder().setHeight(s.dp(15f)).build())
+            .addContent(body(board, s))
+        return Box.Builder().setWidth(expand()).setHeight(expand())
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_TOP)
+            .addContent(col.build()).build()
+    }
+
+    /** Direction and "Updated 07:26". Tap to swap direction. */
+    private fun header(board: Board, s: Scale): LayoutElement {
+        val offline = board.error == ErrorKind.OFFLINE && board.trains.isNotEmpty()
+        val sub = when {
+            offline -> "Offline · from ${Fmt.time(board.fetchedAt!!)}"
+            board.error != null && board.trains.isEmpty() -> ""
+            board.fetchedAt == null -> ""
+            board.sample -> "Sample data · ${Fmt.time(board.fetchedAt)}"
+            else -> "Updated ${Fmt.time(board.fetchedAt)}"
+        }
+        return Column.Builder()
+            .setWidth(s.dp(320f))
+            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+            .setModifiers(clickable(ID_SWAP, ActionBuilders.LoadAction.Builder().build(), "Swap direction"))
+            .addContent(text(board.direction.title, s.sp(28f), AMBER, s.dp(34f), bold = true))
+            .addContent(text(sub, s.sp(22f), if (offline) AMBER else GREY_SUB, s.dp(26f)))
+            .build()
+    }
+
+    private fun body(board: Board, s: Scale): LayoutElement {
+        val openApp = ActionBuilders.LaunchAction.Builder().setAndroidActivity(
+            ActionBuilders.AndroidActivity.Builder()
+                .setPackageName(packageName)
+                .setClassName(TrainActivity::class.java.name)
+                .build()
+        ).build()
+        val retry = ActionBuilders.LoadAction.Builder().build()
+        val col = Column.Builder().setWidth(s.dp(360f))
+            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+
+        when {
+            board.trains.isNotEmpty() -> {
+                val offline = board.error != null
+                val rows = if (offline) ROWS - 1 else ROWS
+                board.trains.take(rows).forEach { col.addContent(row(it, s, dim = offline)) }
+                if (offline) col.addContent(text("Tap to retry", s.sp(18f), GREY_SUB, s.dp(50f)))
+                col.setModifiers(
+                    if (offline) clickable(ID_RETRY, retry, "Retry") else clickable(ID_OPEN, openApp, "Open the train list")
+                )
+            }
+            board.error != null -> {
+                val reason = when (board.error) {
+                    ErrorKind.OFFLINE -> "No connection"
+                    ErrorKind.KEY -> "API key problem"
+                    ErrorKind.UNAVAILABLE -> "National Rail unavailable"
+                }
+                col.addContent(Spacer.Builder().setHeight(s.dp(70f)).build())
+                col.addContent(text("Can't load trains", s.sp(28f), RED, s.dp(38f)))
+                col.addContent(text(reason, s.sp(22f), GREY_SUB, s.dp(30f)))
+                col.addContent(Spacer.Builder().setHeight(s.dp(100f)).build())
+                col.addContent(text("Tap to retry", s.sp(18f), GREY_SUB, s.dp(30f)))
+                col.setModifiers(clickable(ID_RETRY, retry, "Retry"))
+            }
+            else -> {
+                col.addContent(Spacer.Builder().setHeight(s.dp(70f)).build())
+                col.addContent(text("No direct trains", s.sp(28f), GREY_1, s.dp(38f)))
+                col.addContent(text("in the next 2 hours", s.sp(22f), GREY_SUB, s.dp(30f)))
+                col.setModifiers(clickable(ID_OPEN, openApp, "Open the train list"))
+            }
+        }
+        return col.build()
+    }
+
+    /** `07:29  +43  P4  34m`, columns as in design/tile.svg (x 69 | 257 | 323 | 411 on the 480 canvas). */
+    private fun row(t: Departure, s: Scale, dim: Boolean): LayoutElement {
+        val timeColor = when (t.status) {
+            Status.ON_TIME -> WHITE
+            Status.LATE, Status.LATE_NO_ESTIMATE -> AMBER
+            Status.CANCELLED -> RED
+        }
+        val delay = when (t.status) {
+            Status.LATE -> "+${t.delayMin}"
+            Status.LATE_NO_ESTIMATE -> "late"
+            Status.CANCELLED -> "Canc"
+            Status.ON_TIME -> ""
+        }
+        val cancelled = t.status == Status.CANCELLED
+        val platform = if (cancelled) "" else t.platform?.let { "P$it" } ?: "–"
+        val duration = if (cancelled) "" else t.durationMin?.let { "${it}m" } ?: "–"
+        fun c(color: Int) = if (dim) (color and 0x00FFFFFF) or (0x99 shl 24) else color
+        val size = s.sp(36f)
+        val h = s.dp(50f)
+        return Row.Builder()
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+            .addContent(cell(Fmt.time(if (t.status == Status.LATE) t.effectiveDep else t.scheduledDep), size, c(timeColor), s.dp(106f), h, start = true))
+            .addContent(cell(delay, size, c(timeColor), s.dp(82f), h, start = false))
+            .addContent(cell(platform, size, c(GREY_PLATFORM), s.dp(66f), h, start = false))
+            .addContent(cell(duration, size, c(WHITE), s.dp(88f), h, start = false))
+            .build()
+    }
+
+    private fun cell(value: String, size: androidx.wear.protolayout.DimensionBuilders.SpProp, color: Int,
+                     width: androidx.wear.protolayout.DimensionBuilders.DpProp,
+                     height: androidx.wear.protolayout.DimensionBuilders.DpProp, start: Boolean): LayoutElement =
+        Box.Builder().setWidth(width).setHeight(height)
+            .setHorizontalAlignment(if (start) LayoutElementBuilders.HORIZONTAL_ALIGN_START else LayoutElementBuilders.HORIZONTAL_ALIGN_END)
+            .addContent(
+                Text.Builder().setText(value).setMaxLines(1)
+                    .setFontStyle(LayoutElementBuilders.FontStyle.Builder().setSize(size).setColor(argb(color)).build())
+                    .build()
+            ).build()
+
+    private fun text(value: String, size: androidx.wear.protolayout.DimensionBuilders.SpProp, color: Int,
+                     height: androidx.wear.protolayout.DimensionBuilders.DpProp, bold: Boolean = false): LayoutElement =
+        Box.Builder().setWidth(expand()).setHeight(height)
+            .addContent(
+                Text.Builder().setText(value).setMaxLines(1)
+                    .setFontStyle(
+                        LayoutElementBuilders.FontStyle.Builder().setSize(size).setColor(argb(color))
+                            .setWeight(if (bold) LayoutElementBuilders.FONT_WEIGHT_MEDIUM else LayoutElementBuilders.FONT_WEIGHT_NORMAL)
+                            .build()
+                    ).build()
+            ).build()
+
+    private fun clickable(id: String, action: ActionBuilders.Action, description: String) =
+        ModifiersBuilders.Modifiers.Builder()
+            .setClickable(ModifiersBuilders.Clickable.Builder().setId(id).setOnClick(action).build())
+            .setSemantics(ModifiersBuilders.Semantics.Builder().setContentDescription(description).build())
+            .build()
+
+    companion object {
+        private const val RESOURCES_VERSION = "1"
+        private const val ROWS = 6
+        const val ID_SWAP = "swap"
+        const val ID_RETRY = "retry"
+        const val ID_OPEN = "open"
+
+        private const val WHITE = 0xFFFFFFFF.toInt()
+        private const val AMBER = 0xFFFFB000.toInt()
+        private const val RED = 0xFFE53935.toInt()
+        private const val GREY_1 = 0xFFD1D1D1.toInt()
+        private const val GREY_SUB = 0xFFB3B3B3.toInt()
+        private const val GREY_PLATFORM = 0xFF999999.toInt()
+
+        @Volatile private var lastEnter = 0L
+        @Volatile private var lastLeave = 0L
+
+        /** On screen: entered and not left since (with a 10-minute safety limit). */
+        fun isVisible(now: Long = System.currentTimeMillis()) =
+            lastEnter > lastLeave && now - lastEnter < 10 * 60_000
+    }
+}

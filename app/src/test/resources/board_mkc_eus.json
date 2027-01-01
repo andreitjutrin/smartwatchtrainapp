@@ -1,0 +1,65 @@
+{
+  "generatedAt": "2027-01-04T07:26:11.5734291+00:00",
+  "locationName": "Milton Keynes Central",
+  "crs": "MKC",
+  "filterLocationName": "London Euston",
+  "filtercrs": "EUS",
+  "trainServices": [
+    {
+      "std": "06:46", "etd": "07:29", "platform": "4",
+      "operator": "Avanti West Coast", "operatorCode": "VT", "isCancelled": false,
+      "serviceID": "verylate1",
+      "subsequentCallingPoints": [{ "callingPoint": [
+        { "locationName": "London Euston", "crs": "EUS", "st": "07:20", "et": "08:03" }
+      ]}]
+    },
+    {
+      "std": "07:32", "etd": "On time", "platform": "4",
+      "operator": "Avanti West Coast", "operatorCode": "VT", "isCancelled": false,
+      "serviceID": "ontime1",
+      "subsequentCallingPoints": [{ "callingPoint": [
+        { "locationName": "London Euston", "crs": "EUS", "st": "08:05", "et": "On time" }
+      ]}]
+    },
+    {
+      "std": "07:46", "etd": "On time", "platform": "3",
+      "operator": "London Northwestern Railway", "operatorCode": "LM", "isCancelled": false,
+      "serviceID": "stopping1",
+      "subsequentCallingPoints": [{ "callingPoint": [
+        { "locationName": "Bletchley", "crs": "BLY", "st": "07:50", "et": "On time" },
+        { "locationName": "Leighton Buzzard", "crs": "LBZ", "st": "07:57", "et": "On time" },
+        { "locationName": "Tring", "crs": "TRI", "st": "08:06", "et": "On time" },
+        { "locationName": "Berkhamsted", "crs": "BKM", "st": "08:11", "et": "On time" },
+        { "locationName": "Hemel Hempstead", "crs": "HML", "st": "08:16", "et": "On time" },
+        { "locationName": "Watford Junction", "crs": "WFJ", "st": "08:25", "et": "On time" },
+        { "locationName": "London Euston", "crs": "EUS", "st": "08:44", "et": "On time" }
+      ]}]
+    },
+    {
+      "std": "07:54", "etd": "08:01", "platform": "4",
+      "operator": "Avanti West Coast", "operatorCode": "VT", "isCancelled": false,
+      "serviceID": "late1",
+      "subsequentCallingPoints": [{ "callingPoint": [
+        { "locationName": "Watford Junction", "crs": "WFJ", "st": "08:13", "et": "08:20" },
+        { "locationName": "London Euston", "crs": "EUS", "st": "08:33", "et": "08:40" }
+      ]}]
+    },
+    {
+      "std": "08:02", "etd": "Cancelled", "platform": null,
+      "operator": "Avanti West Coast", "operatorCode": "VT", "isCancelled": true,
+      "serviceID": "cancelled1",
+      "subsequentCallingPoints": [{ "callingPoint": [
+        { "locationName": "London Euston", "crs": "EUS", "st": "08:36", "et": "Cancelled" }
+      ]}]
+    },
+    {
+      "std": "08:05", "etd": "Delayed",
+      "operator": "London Northwestern Railway", "operatorCode": "LM", "isCancelled": false,
+      "serviceID": "noestimate1",
+      "subsequentCallingPoints": [{ "callingPoint": [
+        { "locationName": "Watford Junction", "crs": "WFJ", "st": "08:22", "et": "Delayed" },
+        { "locationName": "London Euston", "crs": "EUS", "st": "08:39", "et": "Delayed" }
+      ]}]
+    }
+  ]
+}
