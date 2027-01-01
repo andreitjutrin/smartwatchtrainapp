@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" font-family="Roboto, Arial, sans-serif">
+<circle cx="240" cy="240" r="240" fill="#000000"/>
+<!-- Header: tap to swap direction -->
+<text x="240" y="92" text-anchor="middle" fill="#FFB000" font-size="26" font-weight="500" letter-spacing="2">MK → EUSTON</text>
+<text x="240" y="121" text-anchor="middle" fill="#B3B3B3" font-size="18">Updated 07:31</text>
+<path d="M120 142H360" stroke="#854F0B" stroke-width="2"/>
+<!-- Rows: departure (expected if late), platform, journey time -->
+<g font-size="32">
+  <text x="110" y="184" fill="#FFFFFF">07:32</text><text x="265" y="184" text-anchor="middle" fill="#D1D1D1">P4</text><text x="370" y="184" text-anchor="end" fill="#FFFFFF">33m</text>
+  <text x="110" y="230" fill="#FFFFFF">07:46</text><text x="265" y="230" text-anchor="middle" fill="#D1D1D1">P3</text><text x="370" y="230" text-anchor="end" fill="#FFFFFF">58m</text>
+  <text x="110" y="276" fill="#FFB000">08:01</text><text x="265" y="276" text-anchor="middle" fill="#D1D1D1">P4</text><text x="370" y="276" text-anchor="end" fill="#FFFFFF">39m</text>
+  <text x="110" y="322" fill="#E53935" text-decoration="line-through">08:02</text><text x="265" y="322" text-anchor="middle" fill="#E53935">–</text><text x="370" y="322" text-anchor="end" fill="#E53935" font-size="26">Canc</text>
+  <text x="110" y="368" fill="#FFFFFF">08:13</text><text x="265" y="368" text-anchor="middle" fill="#D1D1D1">P4</text><text x="370" y="368" text-anchor="end" fill="#FFFFFF">35m</text>
+</g>
+<text x="240" y="414" text-anchor="middle" fill="#B3B3B3" font-size="18">Tap for more</text>
+</svg>

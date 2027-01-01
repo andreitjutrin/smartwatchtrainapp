@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="560" viewBox="0 0 1440 560" font-family="Roboto, Arial, sans-serif">
+<rect width="1440" height="560" fill="#FFFFFF"/>
+<!-- 1. Offline: last list kept, marked stale -->
+<g>
+  <circle cx="240" cy="240" r="240" fill="#000000"/>
+  <text x="240" y="92" text-anchor="middle" fill="#FFB000" font-size="26" font-weight="500" letter-spacing="2">MK → EUSTON</text>
+  <text x="240" y="121" text-anchor="middle" fill="#FFB000" font-size="18">Offline · from 07:20</text>
+  <path d="M120 142H360" stroke="#854F0B" stroke-width="2"/>
+  <g font-size="32" opacity="0.6">
+    <text x="110" y="184" fill="#FFFFFF">07:32</text><text x="265" y="184" text-anchor="middle" fill="#D1D1D1">P4</text><text x="370" y="184" text-anchor="end" fill="#FFFFFF">33m</text>
+    <text x="110" y="230" fill="#FFFFFF">07:46</text><text x="265" y="230" text-anchor="middle" fill="#D1D1D1">P3</text><text x="370" y="230" text-anchor="end" fill="#FFFFFF">58m</text>
+    <text x="110" y="276" fill="#FFFFFF">07:54</text><text x="265" y="276" text-anchor="middle" fill="#D1D1D1">P4</text><text x="370" y="276" text-anchor="end" fill="#FFFFFF">39m</text>
+  </g>
+  <text x="240" y="414" text-anchor="middle" fill="#B3B3B3" font-size="18">Tap to retry</text>
+  <text x="240" y="530" text-anchor="middle" fill="#333" font-size="22">Offline (cached list, dimmed)</text>
+</g>
+<!-- 2. No trains -->
+<g transform="translate(480 0)">
+  <circle cx="240" cy="240" r="240" fill="#000000"/>
+  <text x="240" y="92" text-anchor="middle" fill="#FFB000" font-size="26" font-weight="500" letter-spacing="2">EUSTON → MK</text>
+  <text x="240" y="121" text-anchor="middle" fill="#B3B3B3" font-size="18">Updated 01:12</text>
+  <path d="M120 142H360" stroke="#854F0B" stroke-width="2"/>
+  <text x="240" y="240" text-anchor="middle" fill="#D1D1D1" font-size="28">No direct trains</text>
+  <text x="240" y="276" text-anchor="middle" fill="#B3B3B3" font-size="22">in the next 2 hours</text>
+  <text x="240" y="530" text-anchor="middle" fill="#333" font-size="22">No trains</text>
+</g>
+<!-- 3. Error (bad key, service down) -->
+<g transform="translate(960 0)">
+  <circle cx="240" cy="240" r="240" fill="#000000"/>
+  <text x="240" y="92" text-anchor="middle" fill="#FFB000" font-size="26" font-weight="500" letter-spacing="2">MK → EUSTON</text>
+  <path d="M120 142H360" stroke="#854F0B" stroke-width="2"/>
+  <text x="240" y="240" text-anchor="middle" fill="#E53935" font-size="28">Can't load trains</text>
+  <text x="240" y="276" text-anchor="middle" fill="#B3B3B3" font-size="22">National Rail unavailable</text>
+  <text x="240" y="414" text-anchor="middle" fill="#B3B3B3" font-size="18">Tap to retry</text>
+  <text x="240" y="530" text-anchor="middle" fill="#333" font-size="22">Error</text>
+</g>
+</svg>

@@ -1,0 +1,146 @@
+# Train tile: Milton Keynes ⇄ London Euston (Galaxy Watch 8 Classic)
+
+**Status: proposed design, for review. Nothing is built yet.**
+
+Turn the bezel to one tile and see the next trains between Milton Keynes Central (MKC) and London Euston (EUS). Tap it for a longer list you can scroll.
+
+Mockups (480x480 design canvas; the watch is 438x438 and scales down):
+
+| Tile | Tile states | App |
+|---|---|---|
+| ![tile](design/tile.png) | ![states](design/tile-states.png) | ![app](design/app.png) |
+
+Sources: `design/*.svg`. Architecture diagram (editable): `design/architecture.drawio`. Sample times are made up.
+
+## 1. What the user sees
+
+### Tile (next 5 trains)
+A tile can't scroll (the bezel moves to the next tile), so it shows 5 rows, the most that stays readable.
+
+| Element | Content | Style |
+|---|---|---|
+| Header | `MK → EUSTON` or `EUSTON → MK` | 26, medium, amber `#FFB000`. **Tap to swap direction** |
+| Sub-header | `Updated 07:31` | 18, grey `#B3B3B3` |
+| Divider | | `#854F0B`, 2 px |
+| Row × 5 | departure · platform · journey time, e.g. `07:32  P4  33m` | 32 |
+| Footer | `Tap for more` | 18, grey. Tap anywhere except the header opens the app |
+
+Row rules:
+- **On time**: departure white.
+- **Delayed**: show the *expected* departure in amber. Journey time uses live times.
+- **Cancelled**: departure struck through in red, platform `–`, `Canc` in red.
+- **Platform unknown** (not announced yet): `–` in grey.
+- Trains that have already left drop off, even from a cached list.
+
+Tile states (see `design/tile-states.png`):
+- **Offline**: keep the last list (dimmed), sub-header `Offline · from 07:20` in amber, footer `Tap to retry`.
+- **No trains**: `No direct trains / in the next 2 hours`.
+- **Error** (bad key, service down): `Can't load trains` in red, the reason in grey, `Tap to retry`.
+
+### App (next 10+ trains, scrollable)
+Opened by tapping the tile. It opens straight away with the tile's data, then refreshes.
+- A list you scroll with the bezel or by swiping; the rows scale down towards the screen edges.
+- Header: the direction in amber.
+- Each train is a card with two lines:
+  - Line 1: `07:32 → 08:05` and the journey time `33m` on the right.
+  - Line 2: platform · status · operator, plus the number of stops for slow trains, e.g. `P3 · On time · LNR · 6 stops`.
+  - Delayed: the departure and line 2 in amber, e.g. `7 min late (07:54)`. Cancelled: the whole card in red, with the times struck through.
+- End of list: `Updated 07:31`, a **Refresh** button (amber) and a **Swap** button (`⇄ Euston → MK`).
+- Shows 2 hours ahead, up to 10 trains.
+
+### Direction
+- Automatic by time of day: **before 12:00 → MK → Euston**, **from 12:00 → Euston → MK**.
+- Swapping (tile header or app button) overrides that until the next 12:00 or midnight switch, then it goes back to automatic.
+- Stations are fixed for now: MKC and EUS. *Open question:* make them configurable?
+
+### Colours (same family as the Smartphone Face watch face)
+Black `#000000` background, white `#FFFFFF` main text, greys `#D1D1D1` / `#B3B3B3`, amber `#FFB000` for the accent and delays, red `#E53935` for cancellations, card background `#1C1C1C`, divider `#854F0B`.
+
+## 2. Architecture
+
+The watch only. **No server and no phone app**: the watch calls National Rail directly, going online through the phone's Bluetooth link or Wi-Fi.
+
+```mermaid
+flowchart LR
+    subgraph Watch["Galaxy Watch (Wear OS app)"]
+        Tile["TrainTileService<br/>(Tiles / ProtoLayout)"]
+        App["TrainActivity<br/>(Compose for Wear OS)"]
+        Repo["DeparturesRepository<br/>60 s memory cache<br/>+ last result on disk"]
+        Dir["DirectionPolicy<br/>time of day + override"]
+        Client["LdbClient<br/>HTTPS + JSON"]
+        Tile --> Repo
+        App --> Repo
+        Tile --> Dir
+        App --> Dir
+        Repo --> Client
+    end
+    Client -- "HTTPS, x-apikey<br/>via phone Bluetooth or Wi-Fi" --> RDM["Rail Data Marketplace<br/>National Rail Live Departure Board<br/>(Darwin)"]
+```
+
+| Component | Job |
+|---|---|
+| `TrainTileService` | Draws the 5-row tile. Tracks tile enter/leave events so it only fetches while the tile is on screen. Tap targets: header → swap, body → open the app. |
+| `TrainActivity` | A scrolling list of up to 10 trains, with Refresh and Swap. Bezel scrolling. |
+| `DirectionPolicy` | Picks MKC→EUS or EUS→MKC from the clock, plus the override until the next switch. Stored in preferences. |
+| `DeparturesRepository` | A single place for data. Serves from a 60 s memory cache, otherwise fetches. Saves the last good result to disk for offline display and instant start-up. Drops trains that have departed. |
+| `LdbClient` | Calls the Live Departure Board `GetDepBoardWithDetails` for station `MKC` with `filterCrs=EUS`, `filterType=to`, `numRows=10`, `timeWindow=120` (or the reverse). Parses the JSON into `Departure`. |
+| `Departure` (model) | `std`, `etd`, `platform`, `operator`, `isCancelled`, `arrival` (at the destination, from the calling points: `et`/`at`, else `st`), `stops`, and `durationMin` (computed). |
+
+### Data source
+- **National Rail Live Departure Board** (Darwin, real-time), through the **Rail Data Marketplace** (raildata.org.uk). It's free, with no usage limit, and returns JSON.
+- Auth: an `x-apikey` header with the consumer key from the user's Rail Data Marketplace subscription.
+- The exact endpoint URL will be copied from the product page once subscribed (it's unconfirmed until then).
+- Journey time = arrival at the destination − departure, both live where available, crossing midnight correctly. If a train has no destination arrival time, show `–`.
+
+### When it fetches (battery)
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant T as Tile
+    participant R as Repository
+    participant N as National Rail
+    U->>T: bezel to tile (enter event)
+    T->>R: get(direction)
+    alt cache younger than 60 s
+        R-->>T: cached list
+    else
+        R->>N: GetDepBoardWithDetails
+        N-->>R: JSON (~10 KB)
+        R-->>T: fresh list (and saved to disk)
+    end
+    loop every 60 s while the tile is visible
+        T->>R: refresh
+    end
+    U->>T: bezel away (leave event)
+    Note over T,R: no more fetches until the next visit
+```
+- No background work, no WorkManager, no GPS.
+- Estimated cost: about 0.05–0.1 mAh per fetch, **under 1% of battery a day** at 10 checks. To be measured after the build.
+
+### Errors
+| Case | Behaviour |
+|---|---|
+| No connection / timeout (5 s) | Show the cached list dimmed, `Offline · from HH:MM` |
+| HTTP 401/403 | `Can't load trains / API key problem` |
+| HTTP 5xx | `Can't load trains / National Rail unavailable` |
+| Empty board | `No direct trains in the next 2 hours` |
+
+### API key
+- Stored in `local.properties` (`RAIL_API_KEY=...`), which git ignores, and compiled into `BuildConfig`. It is **never committed**, because this repo is public.
+- The key is inside the APK, which is fine for a personal app installed over adb. Don't publish the APK.
+
+## 3. Tech
+Kotlin; Wear OS min SDK 30, target 36. Tiles 1.4 + ProtoLayout 1.2, Compose for Wear OS material 1.4 (`ScalingLazyColumn`, rotary input), `HttpURLConnection` with `org.json` (no extra libraries), and kotlinx coroutines. Unit tests for duration maths, direction policy and JSON parsing, using a recorded sample response.
+
+## 4. Open questions (for review)
+1. Should the direction switch at 12:00, or at a different time?
+2. Is 5 rows on the tile right, or would 4 bigger rows be better?
+3. In the app, should there be a *Fast only* filter (Avanti), or just the journey time?
+4. Should the stations be configurable, or stay fixed MKC ⇄ EUS?
+5. Should there be a notification or complication ("your usual 07:32 is delayed")? It's left out for now to stay light on battery.
+
+## Done when (later, build phase)
+1. The tile shows live MKC ⇄ EUS trains on the watch, matching `design/tile.svg`.
+2. Tapping opens the app list, which scrolls with the bezel.
+3. The offline, no-trains and error states look like `design/tile-states.svg`.
+4. Measured battery use is under 1% a day at 10 checks.

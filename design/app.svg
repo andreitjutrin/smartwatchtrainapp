@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="560" viewBox="0 0 960 560" font-family="Roboto, Arial, sans-serif">
+<rect width="960" height="560" fill="#FFFFFF"/>
+<defs><clipPath id="round"><circle cx="240" cy="240" r="240"/></clipPath></defs>
+<!-- 1. Top of the list (opened from the tile) -->
+<g clip-path="url(#round)">
+  <circle cx="240" cy="240" r="240" fill="#000000"/>
+  <text x="240" y="62" text-anchor="middle" fill="#FFB000" font-size="24" font-weight="500" letter-spacing="2">MK → EUSTON</text>
+  <!-- Card: on time -->
+  <rect x="56" y="82" width="368" height="84" rx="26" fill="#1C1C1C"/>
+  <text x="84" y="120" fill="#FFFFFF" font-size="30">07:32 → 08:05</text><text x="396" y="120" text-anchor="end" fill="#FFFFFF" font-size="30">33m</text>
+  <text x="84" y="150" fill="#B3B3B3" font-size="20">P4 · On time · Avanti</text>
+  <!-- Card: stopping service -->
+  <rect x="40" y="174" width="400" height="84" rx="26" fill="#1C1C1C"/>
+  <text x="70" y="212" fill="#FFFFFF" font-size="30">07:46 → 08:44</text><text x="410" y="212" text-anchor="end" fill="#FFFFFF" font-size="30">58m</text>
+  <text x="70" y="242" fill="#B3B3B3" font-size="20">P3 · On time · LNR · 6 stops</text>
+  <!-- Card: delayed -->
+  <rect x="40" y="266" width="400" height="84" rx="26" fill="#1C1C1C"/>
+  <text x="70" y="304" fill="#FFB000" font-size="30">08:01</text><text x="150" y="304" fill="#FFFFFF" font-size="30"> → 08:40</text><text x="410" y="304" text-anchor="end" fill="#FFFFFF" font-size="30">39m</text>
+  <text x="70" y="334" fill="#FFB000" font-size="20">P4 · 7 min late (07:54) · Avanti</text>
+  <!-- Card: cancelled -->
+  <rect x="56" y="358" width="368" height="84" rx="26" fill="#1C1C1C"/>
+  <text x="84" y="396" fill="#E53935" font-size="30" text-decoration="line-through">08:02 → 08:36</text>
+  <text x="84" y="426" fill="#E53935" font-size="20">Cancelled · Avanti</text>
+</g>
+<text x="240" y="530" text-anchor="middle" fill="#333" font-size="22">Top of list (bezel or swipe to scroll)</text>
+<!-- 2. End of the list -->
+<g transform="translate(480 0)">
+  <g clip-path="url(#round)">
+    <circle cx="240" cy="240" r="240" fill="#000000"/>
+    <rect x="56" y="38" width="368" height="84" rx="26" fill="#1C1C1C"/>
+    <text x="84" y="76" fill="#FFFFFF" font-size="30">09:13 → 09:47</text><text x="396" y="76" text-anchor="end" fill="#FFFFFF" font-size="30">34m</text>
+    <text x="84" y="106" fill="#B3B3B3" font-size="20">P4 · On time · Avanti</text>
+    <text x="240" y="170" text-anchor="middle" fill="#B3B3B3" font-size="20">Updated 07:31</text>
+    <!-- Buttons -->
+    <rect x="90" y="196" width="300" height="64" rx="32" fill="#FFB000"/>
+    <text x="240" y="237" text-anchor="middle" fill="#000000" font-size="24" font-weight="500">Refresh</text>
+    <rect x="90" y="272" width="300" height="64" rx="32" fill="#2C2C2C"/>
+    <text x="240" y="313" text-anchor="middle" fill="#FFFFFF" font-size="24" font-weight="500">⇄  Euston → MK</text>
+  </g>
+  <text x="240" y="530" text-anchor="middle" fill="#333" font-size="22">End of list</text>
+</g>
+</svg>

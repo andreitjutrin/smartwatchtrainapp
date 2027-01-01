@@ -1,0 +1,86 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="arch" name="Architecture">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" page="1" pageWidth="1100" pageHeight="700" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="watch" value="Galaxy Watch 8 Classic - Wear OS app (no server, no phone app)" style="swimlane;rounded=1;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;startSize=30;" vertex="1" parent="1">
+          <mxGeometry x="40" y="40" width="700" height="460" as="geometry"/>
+        </mxCell>
+        <mxCell id="tile" value="TrainTileService&#xa;(Tiles / ProtoLayout)&#xa;5 rows, fetch only while visible" style="rounded=1;whiteSpace=wrap;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="watch">
+          <mxGeometry x="30" y="60" width="200" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="app" value="TrainActivity&#xa;(Compose for Wear OS)&#xa;10+ rows, bezel scroll" style="rounded=1;whiteSpace=wrap;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="watch">
+          <mxGeometry x="30" y="190" width="200" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="dir" value="DirectionPolicy&#xa;before 12:00 MK→EUS, after EUS→MK&#xa;+ swap override" style="rounded=1;whiteSpace=wrap;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="watch">
+          <mxGeometry x="30" y="330" width="200" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="repo" value="DeparturesRepository&#xa;60 s memory cache&#xa;last result on disk (offline)&#xa;drops departed trains" style="rounded=1;whiteSpace=wrap;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="watch">
+          <mxGeometry x="300" y="120" width="200" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="client" value="LdbClient&#xa;HTTPS + JSON, 5 s timeout&#xa;GetDepBoardWithDetails&#xa;MKC filterCrs=EUS (or reverse)" style="rounded=1;whiteSpace=wrap;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="watch">
+          <mxGeometry x="300" y="290" width="200" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="model" value="Departure&#xa;std, etd, platform, operator,&#xa;cancelled, arrival, stops,&#xa;durationMin" style="shape=note;whiteSpace=wrap;fillColor=#ffffff;strokeColor=#666666;" vertex="1" parent="watch">
+          <mxGeometry x="540" y="200" width="140" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="rdm" value="Rail Data Marketplace&#xa;National Rail Live Departure Board&#xa;(Darwin real-time)&#xa;header x-apikey" style="shape=cloud;whiteSpace=wrap;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="800" y="300" width="260" height="140" as="geometry"/>
+        </mxCell>
+        <mxCell id="key" value="local.properties RAIL_API_KEY&#xa;→ BuildConfig (never committed)" style="rounded=0;whiteSpace=wrap;dashed=1;fillColor=#ffffff;strokeColor=#999999;" vertex="1" parent="1">
+          <mxGeometry x="800" y="160" width="260" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="e1" style="endArrow=block;html=1;" edge="1" parent="watch" source="tile" target="repo"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e2" style="endArrow=block;html=1;" edge="1" parent="watch" source="app" target="repo"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e3" style="endArrow=block;html=1;" edge="1" parent="watch" source="tile" target="dir"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="15" y="100"/><mxPoint x="15" y="370"/></Array></mxGeometry></mxCell>
+        <mxCell id="e4" style="endArrow=block;html=1;" edge="1" parent="watch" source="app" target="dir"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e5" style="endArrow=block;html=1;" edge="1" parent="watch" source="repo" target="client"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e6" style="endArrow=none;dashed=1;html=1;" edge="1" parent="watch" source="repo" target="model"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e7" value="HTTPS via phone Bluetooth or Wi-Fi" style="endArrow=block;html=1;" edge="1" parent="1" source="client" target="rdm"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e8" style="endArrow=block;dashed=1;html=1;" edge="1" parent="1" source="key" target="client"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="refresh" name="Refresh and battery">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" page="1" pageWidth="1100" pageHeight="700" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="s" value="Bezel to tile&#xa;(tile enter event)" style="ellipse;whiteSpace=wrap;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="40" y="60" width="160" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="c" value="Cache younger&#xa;than 60 s?" style="rhombus;whiteSpace=wrap;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="260" y="45" width="160" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="f" value="Fetch from National Rail&#xa;(~10 KB, 1-2 s)&#xa;save to disk" style="rounded=1;whiteSpace=wrap;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="480" y="60" width="180" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="ok" value="Fetch OK?" style="rhombus;whiteSpace=wrap;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="720" y="45" width="140" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="show" value="Show list&#xa;(departed trains removed)" style="rounded=1;whiteSpace=wrap;fillColor=#ffffff;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="260" y="230" width="180" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="off" value="Show cached list dimmed&#xa;'Offline · from HH:MM'&#xa;or error state" style="rounded=1;whiteSpace=wrap;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="700" y="230" width="180" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="loop" value="Still visible after 60 s?&#xa;refresh again" style="rhombus;whiteSpace=wrap;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="250" y="360" width="200" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="stop" value="Bezel away (leave event)&#xa;no fetches until next visit&#xa;no background work" style="ellipse;whiteSpace=wrap;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="560" y="380" width="220" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="a1" style="endArrow=block;html=1;" edge="1" parent="1" source="s" target="c"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="a2" value="no" style="endArrow=block;html=1;" edge="1" parent="1" source="c" target="f"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="a3" value="yes" style="endArrow=block;html=1;" edge="1" parent="1" source="c" target="show"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="a4" style="endArrow=block;html=1;" edge="1" parent="1" source="f" target="ok"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="a5" value="yes" style="endArrow=block;html=1;" edge="1" parent="1" source="ok" target="show"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="790" y="190"/><mxPoint x="350" y="190"/></Array></mxGeometry></mxCell>
+        <mxCell id="a6" value="no" style="endArrow=block;html=1;" edge="1" parent="1" source="ok" target="off"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="a7" style="endArrow=block;html=1;" edge="1" parent="1" source="show" target="loop"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="a8" value="yes" style="endArrow=block;html=1;" edge="1" parent="1" source="loop" target="c"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="220" y="415"/><mxPoint x="220" y="95"/></Array></mxGeometry></mxCell>
+        <mxCell id="a9" value="no" style="endArrow=block;html=1;" edge="1" parent="1" source="loop" target="stop"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
