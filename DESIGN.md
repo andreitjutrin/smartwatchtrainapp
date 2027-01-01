@@ -49,12 +49,11 @@ Opened by tapping the tile. It opens straight away with the tile's data.
 - Each train is a card with two lines:
   - Line 1: `07:32 → 08:05` and the journey time `33m` on the right.
   - Line 2: platform · status · operator · number of stops (`direct` if none), e.g. `P3 · On time · LNR · 6 stops`.
-    The stop count is shown only for the nearest trains (the *with details* call, up to 9 trains). Later trains show no stop count, and their stops screen loads on tap.
   - Delayed: the departure and line 2 in amber, e.g. `7 min late (07:54)`. Cancelled: the whole card in red, with the times struck through.
-- **Tap a card** for that train's stops: a second scrollable screen with station names and times.
-- At the end of the fetched range (about 4 hours, the live board's limit), a **`Show later trains`** button calls the second data source (section 4) to go further: the rest of the day, or tomorrow. It shows `Loading…` while it runs, then adds the trains to the list.
+- Every card shows the total number of stops. There is no stops screen, and tapping a card does nothing.
+- At the end of the fetched range (about 3–4 hours, see *Fetch plan*), a **`Show later trains`** button calls the second data source (section 4) to go further: the rest of the day, or tomorrow. It shows `Loading…` while it runs, then adds the trains to the list.
 - End of list: `Updated 07:31`, a **Refresh** button (amber) and a **Swap** button (`⇄ Euston → MK`).
-- Shows every direct train in about the next 4 hours (roughly 25, to be confirmed: see section 4).
+- Shows every direct train in about the next 3–4 hours (roughly 20–25, to be confirmed: see section 4).
 - App mockups in `design/app.svg` do not show these changes yet.
 
 ### Direction
@@ -89,10 +88,10 @@ flowchart LR
 | Component | Job |
 |---|---|
 | `TrainTileService` | Draws the 6-row tile. Tracks tile enter/leave events so it only fetches while the tile is on screen. Tap targets: header → swap, body → open the app. |
-| `TrainActivity` | A scrolling list of about 4 hours of trains (all fetched on open), a stops screen per train, `Show later trains`, Refresh and Swap. Bezel scrolling. |
+| `TrainActivity` | A scrolling list of about 3–4 hours of trains (all fetched on open), `Show later trains`, Refresh and Swap. Bezel scrolling. |
 | `DirectionPolicy` | Picks MKC→EUS or EUS→MKC from the clock, plus the override until the next switch. Stored in preferences. |
 | `DeparturesRepository` | A single place for data. Serves from a 60 s memory cache, otherwise fetches. Saves the last good result to disk for offline display and instant start-up. Drops trains that have departed. |
-| `LdbClient` | Runs the fetch plan below: all calls in parallel, then merges them by `serviceID`, dropping duplicates. Parses the JSON into `Departure`. |
+| `LdbClient` | Runs the fetch plan below: all calls in parallel, then merges them by `serviceID`, dropping duplicates, and sorts by expected departure. Parses the JSON into `Departure`. |
 | `LaterTrainsClient` | The second data source behind `Show later trains` (Staff board or Realtime Trains, chosen after testing). |
 | `Departure` (model) | `std`, `etd`, `platform`, `operator`, `isCancelled`, `arrival` (at the destination, from the calling points: `et`/`at`, else `st`), `stops`, and `durationMin` (computed). |
 
@@ -105,16 +104,22 @@ flowchart LR
 ### Fetch plan (app open: all calls at once)
 Documented limits of the public board: `numRows` up to 9 with details and 149 without; `timeOffset` and `timeWindow` up to 119 minutes each. It can't start more than 119 minutes ahead, so the furthest it reaches is about 3 h 58 min from now.
 
-| # | Call (MK → Euston shown; reversed for Euston → MK) | Gives |
-|---|---|---|
-| 1 | `GetDepBoardWithDetails` MKC, `filterCrs=EUS`, offset 0, window 119, 9 rows | The nearest trains, with stops, stop count and arrival time |
-| 2 | `GetDepartureBoard` MKC, `filterCrs=EUS`, offset 0, window 119, 149 rows | Every train in 0–2 h: departure, platform, status, operator |
-| 3 | `GetDepartureBoard` MKC, `filterCrs=EUS`, offset 119, window 119, 149 rows | Every train in 2–4 h |
-| 4 | `GetArrivalBoard` EUS, `filterCrs=MKC`, `filterType=from`, covering the same span + journey time | Arrival times for trains from 2 and 3, matched by `serviceID`, giving the journey time |
+Every call is the *details* version (`GetDepBoardWithDetails`), so every train has its stop count and arrival time. The windows are spaced so no call hits the 9-train cap.
 
-- About 4 small calls per app open, at roughly 1–2 s in total over Bluetooth, and none while scrolling. Estimated ~0.3 mAh per open.
-- A train's stops screen (when it isn't from call 1) makes one `GetServiceDetails` call on tap.
-- The tile makes only call 1, because it needs 6 trains.
+| # | Call (MK → Euston shown: MKC, `filterCrs=EUS`, `filterType=to`; reversed for Euston → MK) | Covers |
+|---|---|---|
+| 1 | offset 0, window 30, 9 rows | 0–30 min |
+| 2 | offset 30, window 30, 9 rows | 30–60 min |
+| 3 | offset 60, window 30, 9 rows | 60–90 min |
+| 4 | offset 90, window 29, 9 rows | 90–119 min |
+| 5 | offset 119, window 119, 9 rows | the next 9 trains after 2 h |
+
+- Reach: 2 h plus 9 trains, about **3 h at peak and close to 4 h off-peak**. Anything later comes from `Show later trains`.
+- If a 30-minute call ever returns 9 trains (the cap), the list may be missing a train, so split that window in two. Check this in testing.
+- Stops = the calling points between the two stations, excluding both ends. 0 shows as `direct`.
+- Journey time = arrival at the destination (from the calling points) − departure.
+- About 5 small calls per app open, roughly 1–2 s in total over Bluetooth, and none while scrolling. Estimated ~0.3 mAh per open.
+- The tile makes only call 1 with a 119-minute window, because it needs just 6 trains.
 
 ### When it fetches (battery)
 ```mermaid
@@ -162,16 +167,16 @@ Kotlin; Wear OS min SDK 30, target 36. Tiles 1.4 + ProtoLayout 1.2, Compose for 
 | Test | Documented limit (from the National Rail docs) | Result |
 |---|---|---|
 | Rows from one `GetDepBoardWithDetails` call | up to 9 ("between 0 and 10 exclusive") | |
-| Rows from one `GetDepartureBoard` / `GetArrivalBoard` call | up to 149 | |
 | Largest `timeOffset` / `timeWindow` | 119 minutes each | |
-| Furthest departure reachable | ~3 h 58 min from now (offset 119 + window 119) | |
-| Same `serviceID` on the MKC departure board and the EUS arrival board | expected, not documented | |
+| Furthest departure reachable | 3 h 58 min at most (offset 119 + window 119); with the 9-row cap, 2 h + 9 trains | |
+| Most trains in any 30-minute window (peak, both directions) | about 5 (estimate; must stay under 9) | |
 | Trains in that span, peak and off-peak, both directions | about 25 (estimate) | |
-| Time for the 4 parallel calls on the watch | 1–2 s (estimate) | |
+| Time for the 5 parallel calls on the watch | 1–2 s (estimate) | |
+| How far the list reaches, peak and off-peak | about 3–4 h (estimate) | |
 
 Record the results here and set the app's list length from them.
 
-Example: at 12:00 the list reaches about 15:58, so the 16:00 trains appear from about 12:05.
+Example: at 12:00 on a weekday the Euston → MK list should reach roughly 15:30–16:00. If that's not enough to plan the 4pm train, use `Show later trains`.
 
 **Second data source for `Show later trains` (to test):**
 - **National Rail Staff Live Departure Board** (`GetDepartureBoardByCRS`). It takes a start `time` and a `timeWindow` of up to 1440 minutes, with up to 149 rows. To check: whether it accepts a future time, and whether it's free for ordinary users on Rail Data Marketplace.
