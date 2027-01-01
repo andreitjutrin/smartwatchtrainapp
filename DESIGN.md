@@ -6,7 +6,7 @@ Turn the bezel to one tile and see the next trains between Milton Keynes Central
 
 Mockups (480x480 design canvas; the watch is 438x438 and scales down):
 
-| Tile | Tile states | App |
+| Tile | Tile states (old row layout, to be redrawn) | App |
 |---|---|---|
 | ![tile](design/tile.png) | ![states](design/tile-states.png) | ![app](design/app.png) |
 
@@ -14,23 +14,27 @@ Sources: `design/*.svg`. Architecture diagram (editable): `design/architecture.d
 
 ## 1. What the user sees
 
-### Tile (next 5 trains)
-A tile can't scroll (the bezel moves to the next tile), so it shows 5 rows, the most that stays readable.
+### Tile (next 6 trains)
+A tile can't scroll (the bezel moves to the next tile), so it shows 6 rows with room to breathe.
 
 | Element | Content | Style |
 |---|---|---|
-| Header | `MK → EUSTON` or `EUSTON → MK` | 26, medium, amber `#FFB000`. **Tap to swap direction** |
-| Sub-header | `Updated 07:31` | 18, grey `#B3B3B3` |
-| Divider | | `#854F0B`, 2 px |
-| Row × 5 | departure · platform · journey time, e.g. `07:32  P4  33m` | 32 |
-| Footer | `Tap for more` | 18, grey. Tap anywhere except the header opens the app |
+| Header | `MK → EUSTON` or `EUSTON → MK` | 28, medium, amber `#FFB000`. **Tap to swap direction** |
+| Sub-header | `Updated 07:26` | 22, grey `#B3B3B3` |
+| Row × 6 | departure · minutes late · platform · journey time, e.g. `07:29  +43  P4  34m` | 36 |
+
+Tap anywhere except the header to open the app. Arrival times are shown in the app only.
 
 Row rules:
-- **On time**: departure white.
-- **Delayed**: show the *expected* departure in amber. Journey time uses live times.
-- **Cancelled**: departure struck through in red, platform `–`, `Canc` in red.
+- Rows are ordered by **expected** departure, so a very late train appears where it will actually leave.
+- A row stays until its expected departure passes the watch clock, however late it is. Timeline entries drop it without a new fetch (the redraw may lag slightly).
+- **On time**: departure white, delay column empty.
+- **Delayed**: *expected* departure in amber, plus minutes late (`+7`). Journey time uses live times.
+- **Delayed, no estimate**: scheduled departure in amber, `late` in the delay column, scheduled journey time.
+- **Cancelled**: departure and `Canc` in red, nothing else.
 - **Platform unknown** (not announced yet): `–` in grey.
-- Trains that have already left drop off, even from a cached list.
+
+To check at build: the live board still returns a train running an hour late. If not, request earlier departures too.
 
 Tile states (see `design/tile-states.png`):
 - **Offline**: keep the last list (dimmed), sub-header `Offline · from 07:20` in amber, footer `Tap to retry`.
@@ -79,7 +83,7 @@ flowchart LR
 
 | Component | Job |
 |---|---|
-| `TrainTileService` | Draws the 5-row tile. Tracks tile enter/leave events so it only fetches while the tile is on screen. Tap targets: header → swap, body → open the app. |
+| `TrainTileService` | Draws the 6-row tile. Tracks tile enter/leave events so it only fetches while the tile is on screen. Tap targets: header → swap, body → open the app. |
 | `TrainActivity` | A scrolling list of up to 10 trains, with Refresh and Swap. Bezel scrolling. |
 | `DirectionPolicy` | Picks MKC→EUS or EUS→MKC from the clock, plus the override until the next switch. Stored in preferences. |
 | `DeparturesRepository` | A single place for data. Serves from a 60 s memory cache, otherwise fetches. Saves the last good result to disk for offline display and instant start-up. Drops trains that have departed. |
@@ -134,10 +138,9 @@ Kotlin; Wear OS min SDK 30, target 36. Tiles 1.4 + ProtoLayout 1.2, Compose for 
 
 ## 4. Open questions (for review)
 1. Should the direction switch at 12:00, or at a different time?
-2. Is 5 rows on the tile right, or would 4 bigger rows be better?
-3. In the app, should there be a *Fast only* filter (Avanti), or just the journey time?
-4. Should the stations be configurable, or stay fixed MKC ⇄ EUS?
-5. Should there be a notification or complication ("your usual 07:32 is delayed")? It's left out for now to stay light on battery.
+2. In the app, should there be a *Fast only* filter (Avanti), or just the journey time?
+3. Should the stations be configurable, or stay fixed MKC ⇄ EUS?
+4. Should there be a notification or complication ("your usual 07:32 is delayed")? It's left out for now to stay light on battery.
 
 ## Done when (later, build phase)
 1. The tile shows live MKC ⇄ EUS trains on the watch, matching `design/tile.svg`.

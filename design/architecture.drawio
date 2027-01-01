@@ -7,7 +7,7 @@
         <mxCell id="watch" value="Galaxy Watch 8 Classic - Wear OS app (no server, no phone app)" style="swimlane;rounded=1;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;startSize=30;" vertex="1" parent="1">
           <mxGeometry x="40" y="40" width="700" height="460" as="geometry"/>
         </mxCell>
-        <mxCell id="tile" value="TrainTileService&#xa;(Tiles / ProtoLayout)&#xa;5 rows, fetch only while visible" style="rounded=1;whiteSpace=wrap;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="watch">
+        <mxCell id="tile" value="TrainTileService&#xa;(Tiles / ProtoLayout)&#xa;6 rows, fetch only while visible" style="rounded=1;whiteSpace=wrap;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="watch">
           <mxGeometry x="30" y="60" width="200" height="80" as="geometry"/>
         </mxCell>
         <mxCell id="app" value="TrainActivity&#xa;(Compose for Wear OS)&#xa;10+ rows, bezel scroll" style="rounded=1;whiteSpace=wrap;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="watch">
