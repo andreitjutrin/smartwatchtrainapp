@@ -4,6 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,8 +38,6 @@ import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.material.Chip
-import androidx.wear.compose.material.ChipDefaults
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.PositionIndicator
 import androidx.wear.compose.material.Scaffold
@@ -112,6 +113,7 @@ private fun TrainScreen() {
         ScalingLazyColumn(
             state = listState,
             modifier = Modifier.fillMaxWidth(),
+            autoCentering = null, // start at the top: header, then the first train
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = s.dp(28f), vertical = s.dp(40f)),
         ) {
             item {
@@ -216,16 +218,17 @@ private fun Message(text: String, color: Color, s: Sizes) {
     )
 }
 
+/** A pill button: 80 px high, 34 px text on the 480 canvas (bigger than design/app.svg, which read too small). */
 @Composable
 private fun WideChip(label: String, bg: Color, fg: Color, s: Sizes, onClick: () -> Unit) {
-    Chip(
-        onClick = onClick,
-        label = {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(label, color = fg, fontSize = s.sp(24f), fontWeight = FontWeight.Medium, maxLines = 1)
-            }
-        },
-        colors = ChipDefaults.chipColors(backgroundColor = bg),
-        modifier = Modifier.fillMaxWidth(),
-    )
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = s.dp(30f))
+            .height(s.dp(80f))
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = fg, fontSize = s.sp(34f), fontWeight = FontWeight.Medium, maxLines = 1)
+    }
 }

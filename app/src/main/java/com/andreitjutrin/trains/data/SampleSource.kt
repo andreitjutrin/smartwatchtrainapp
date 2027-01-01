@@ -32,6 +32,8 @@ class SampleSource(private val clock: () -> Long = System::currentTimeMillis) : 
         Slot(54, "London Northwestern Railway", 9, 62),
     )
 
+    private fun slots(d: Direction) = if (d == Direction.TO_LONDON) toLondon else toMk
+
     override suspend fun board(q: BoardQuery): List<Departure> {
         delay(400L + (q.offset % 7) * 60L) // feel like a network call
         return trains(q)
@@ -41,7 +43,7 @@ class SampleSource(private val clock: () -> Long = System::currentTimeMillis) : 
         val now = Instant.ofEpochMilli(clock()).atZone(LONDON)
         val from = now.plusMinutes(q.offset.toLong())
         val to = from.plusMinutes(q.window.toLong())
-        val slots = if (q.direction == Direction.TO_LONDON) toLondon else toMk
+        val slots = slots(q.direction)
 
         val out = mutableListOf<Departure>()
         // A very late train: due 38 minutes ago, leaving in 5 (+43). Only in the first window, like a live board.
@@ -53,7 +55,8 @@ class SampleSource(private val clock: () -> Long = System::currentTimeMillis) : 
         while (!hour.isAfter(to)) {
             for (slot in slots) {
                 val t = hour.withMinute(slot.minute)
-                if (!t.isBefore(from) && t.isBefore(to)) out += make(q.direction, t, slot, kindFor(t), now)
+                val overnight = t.hour == 0 && t.minute > 30 || t.hour in 1..4 // no trains 00:31-04:59
+                if (!t.isBefore(from) && t.isBefore(to) && !overnight) out += make(q.direction, t, slot, kindFor(t), now)
             }
             hour = hour.plusHours(1)
         }
@@ -79,7 +82,7 @@ class SampleSource(private val clock: () -> Long = System::currentTimeMillis) : 
             kind == Kind.CANCELLED -> null
             !platformKnown -> null
             d == Direction.TO_LONDON -> if (slot.operator.startsWith("Avanti")) "4" else "3"
-            else -> listOf("8", "11", "13", "15")[slot.minute % 4]
+            else -> listOf("8", "11", "13", "15", "9", "16")[slots(d).indexOf(slot)]
         }
         return Departure(
             id = "sample-${d.name}-${sched.toEpochSecond() / 60}",

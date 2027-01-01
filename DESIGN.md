@@ -1,6 +1,6 @@
 # Train tile: Milton Keynes ⇄ London Euston (Galaxy Watch 8 Classic)
 
-**Status: proposed design, for review. Nothing is built yet.**
+**Status: step 1 built (tile and app on sample data). Live data waits for the API key.**
 
 Turn the bezel to one tile and see the next trains between Milton Keynes Central (MKC) and London Euston (EUS). Tap it for a longer list you can scroll.
 
@@ -24,6 +24,15 @@ A tile can't scroll (the bezel moves to the next tile), so it shows 6 rows with 
 | Row × 6 | departure · minutes late · platform · journey time, e.g. `07:29  +43  P4  34m` | 36 |
 
 Tap anywhere except the header to open the app. Arrival times are shown in the app only.
+
+**Refresh (changed after testing on the watch):** the tile never refreshes on its own. This watch doesn't tell a tile when it's on screen (no enter events, with Tiles 1.4 or 1.6), and a freshness timer fires every 60-80 s all day, screen off included. That would be more than 1,000 calls a day. So:
+- The tile keeps showing the last list fetched. Trains still drop off as they leave (timeline entries, no fetch).
+- After **5 minutes** the rows dim and the sub-header says `From 14:02 · tap to refresh` in amber. **One tap fetches** (1 call).
+- When fresh, a tap opens the app. The app always fetches when it opens, and also updates the tile.
+- The first time the tile is added, it fetches once.
+- Cost when unused: **zero**.
+
+The platform column is wider than in `design/tile.svg`, because Euston platforms have two digits (`P13`).
 
 Row rules:
 - Rows are ordered by **expected** departure, so a very late train appears where it will actually leave.
@@ -87,7 +96,7 @@ flowchart LR
 
 | Component | Job |
 |---|---|
-| `TrainTileService` | Draws the 6-row tile. Tracks tile enter/leave events so it only fetches while the tile is on screen. Tap targets: header → swap, body → open the app. |
+| `TrainTileService` | Draws the 6-row tile. Fetches only when tapped (refresh or swap), when the app fetches, or when first added; no timer. Tap targets: header → swap, body → open the app (or refresh, when stale or offline). |
 | `TrainActivity` | A scrolling list of about 3–4 hours of trains (all fetched on open), `Show later trains`, Refresh and Swap. Bezel scrolling. |
 | `DirectionPolicy` | Picks MKC→EUS or EUS→MKC from the clock, plus the override until the next switch. Stored in preferences. |
 | `DeparturesRepository` | A single place for data. Serves from a 60 s memory cache, otherwise fetches. Saves the last good result to disk for offline display and instant start-up. Drops trains that have departed. |
@@ -126,25 +135,25 @@ Every call is the *details* version (`GetDepBoardWithDetails`), so every train h
 sequenceDiagram
     participant U as User
     participant T as Tile
+    participant A as App
     participant R as Repository
     participant N as National Rail
-    U->>T: bezel to tile (enter event)
-    T->>R: get(direction)
-    alt cache younger than 60 s
-        R-->>T: cached list
-    else
-        R->>N: GetDepBoardWithDetails
-        N-->>R: JSON (~10 KB)
-        R-->>T: fresh list (and saved to disk)
-    end
-    loop every 60 s while the tile is visible
-        T->>R: refresh
-    end
-    U->>T: bezel away (leave event)
-    Note over T,R: no more fetches until the next visit
+    U->>T: bezel to tile
+    T-->>U: last list (trains that left are gone); dimmed + "tap to refresh" if over 5 min old
+    U->>T: tap (stale)
+    T->>R: tileBoard(direction)
+    R->>N: 1 call
+    N-->>R: JSON
+    R-->>T: fresh list
+    U->>T: tap (fresh)
+    T->>A: open app
+    A->>R: appBoard(direction)
+    R->>N: 5 calls in parallel
+    N-->>R: JSON × 5
+    R-->>A: ~3-4 h of trains (the tile is updated too)
 ```
-- No background work, no WorkManager, no GPS.
-- Estimated cost: about 0.05–0.1 mAh per fetch, **under 1% of battery a day** at 10 checks. To be measured after the build.
+- No background work, no timers, no WorkManager, no GPS. Nothing runs when you don't use it.
+- Estimated cost: about 0.05-0.1 mAh per call, so a tile refresh plus opening the app is about 0.3-0.6 mAh. To be measured with live data.
 
 ### Errors
 | Case | Behaviour |
@@ -159,7 +168,7 @@ sequenceDiagram
 - The key is inside the APK, which is fine for a personal app installed over adb. Don't publish the APK.
 
 ## 3. Tech
-Kotlin; Wear OS min SDK 30, target 36. Tiles 1.4 + ProtoLayout 1.2, Compose for Wear OS material 1.4 (`ScalingLazyColumn`, rotary input), `HttpURLConnection` with `org.json` (no extra libraries), and kotlinx coroutines. Unit tests for duration maths, direction policy and JSON parsing, using a recorded sample response.
+Kotlin; Wear OS min SDK 30, target 36. Tiles 1.6 + ProtoLayout 1.4, Compose for Wear OS material 1.4 (`ScalingLazyColumn`, rotary input), `HttpURLConnection` with `org.json` (no extra libraries), and kotlinx coroutines. Unit tests for duration maths, direction policy and JSON parsing, using a recorded sample response.
 
 ## 4. To test once we have the API key
 **How many trains, and how far ahead, can we get?** This decides whether the watch can be used to plan the return to Milton Keynes, or a later journey, by scrolling.

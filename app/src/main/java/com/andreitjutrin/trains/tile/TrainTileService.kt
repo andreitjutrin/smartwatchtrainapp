@@ -17,7 +17,6 @@ import androidx.wear.protolayout.LayoutElementBuilders.Text
 import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
-import androidx.wear.tiles.EventBuilders
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
@@ -37,9 +36,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.guava.future
 
 /**
- * The 6-row tile (DESIGN.md, Tile). Fetches only while it is on screen: an enter event asks for an update,
- * and while visible the tile refreshes every 60 s. Off screen it serves the cached list, and timeline entries
- * drop trains as they leave without any fetch.
+ * The 6-row tile (DESIGN.md, Tile). No automatic refresh: this watch doesn't tell a tile when it is on screen,
+ * and a freshness timer fires every ~60-80 s all day, screen off included. So it fetches only when tapped,
+ * when the app fetches, or the first time it is added. After [STALE_MS] the rows dim and say "tap to refresh".
+ * Timeline entries drop trains as they leave, and switch to the stale look, without any fetch.
  */
 class TrainTileService : TileService() {
 
@@ -55,27 +55,16 @@ class TrainTileService : TileService() {
         super.onDestroy()
     }
 
-    @Suppress("DEPRECATION")
-    override fun onTileEnterEvent(requestParams: EventBuilders.TileEnterEvent) {
-        lastEnter = System.currentTimeMillis()
-        if (!Repository.isFresh(Repository.direction())) getUpdater(this).requestUpdate(javaClass)
-    }
-
-    @Suppress("DEPRECATION")
-    override fun onTileLeaveEvent(requestParams: EventBuilders.TileLeaveEvent) {
-        lastLeave = System.currentTimeMillis()
-    }
-
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> =
         scope.future {
             val clicked = requestParams.currentState.lastClickableId
             if (clicked == ID_SWAP) Repository.swap()
             val d = Repository.direction()
-            val visible = isVisible() || clicked.isNotEmpty()
-            val board = if (visible || Repository.cached(d).fetchedAt == null) Repository.tileBoard(d)
-            else Repository.cached(d)
-            Log.i("Trains", "tile: ${d.name} visible=$visible trains=${board.trains.size} error=${board.error}")
-            tile(board, requestParams.deviceConfiguration, visible)
+            val cached = Repository.cached(d)
+            val fetch = clicked == ID_REFRESH || clicked == ID_SWAP || cached.fetchedAt == null
+            val board = if (fetch) Repository.tileBoard(d) else cached
+            Log.i("Trains", "tile request: clicked='$clicked' ${d.name} fetch=$fetch trains=${board.trains.size} error=${board.error}")
+            tile(board, requestParams.deviceConfiguration)
         }
 
     override fun onTileResourcesRequest(
@@ -85,17 +74,21 @@ class TrainTileService : TileService() {
 
     // ---- layout -----------------------------------------------------------------------------------------------
 
-    private fun tile(board: Board, device: DeviceParametersBuilders.DeviceParameters, visible: Boolean): TileBuilders.Tile {
+    private fun tile(board: Board, device: DeviceParametersBuilders.DeviceParameters): TileBuilders.Tile {
         val s = Scale(device.screenWidthDp.toFloat())
         val timeline = TimelineBuilders.Timeline.Builder()
-        // One entry per upcoming departure, so trains drop off as they leave, even with no new fetch.
-        val bounds = board.trains.take(ROWS).map { it.effectiveDep + 30_000 }
+        // Entries change at each upcoming departure (the train drops off) and when the list goes stale.
+        val staleAt = board.fetchedAt?.let { it + STALE_MS }
+        val bounds = (board.trains.take(ROWS + 1).map { it.effectiveDep + 30_000 } + listOfNotNull(staleAt))
+            .filter { it > System.currentTimeMillis() }.distinct().sorted()
         for (i in 0..bounds.size) {
             val start = if (i == 0) null else bounds[i - 1]
             val end = bounds.getOrNull(i)
-            val shown = if (start == null) board else board.copy(trains = board.trains.filterNot { it.hasLeft(start) })
+            val at = start ?: System.currentTimeMillis()
+            val shown = board.copy(trains = board.trains.filterNot { it.hasLeft(at) })
+            val stale = staleAt != null && at >= staleAt
             val entry = TimelineBuilders.TimelineEntry.Builder().setLayout(
-                LayoutElementBuilders.Layout.Builder().setRoot(root(shown, s)).build()
+                LayoutElementBuilders.Layout.Builder().setRoot(root(shown, stale, s)).build()
             )
             if (start != null || end != null) {
                 val v = TimelineBuilders.TimeInterval.Builder()
@@ -107,7 +100,7 @@ class TrainTileService : TileService() {
         }
         return TileBuilders.Tile.Builder()
             .setResourcesVersion(RESOURCES_VERSION)
-            .setFreshnessIntervalMillis(if (visible) Repository.CACHE_MS else 0)
+            .setFreshnessIntervalMillis(0) // never refresh on a timer (see class comment)
             .setTileTimeline(timeline.build())
             .build()
     }
@@ -119,46 +112,48 @@ class TrainTileService : TileService() {
         fun sp(px: Float) = androidx.wear.protolayout.DimensionBuilders.sp(px * f)
     }
 
-    private fun root(board: Board, s: Scale): LayoutElement {
+    private fun root(board: Board, stale: Boolean, s: Scale): LayoutElement {
         val col = Column.Builder()
             .setWidth(expand())
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .addContent(Spacer.Builder().setHeight(s.dp(42f)).build())
-            .addContent(header(board, s))
+            .addContent(header(board, stale, s))
             .addContent(Spacer.Builder().setHeight(s.dp(15f)).build())
-            .addContent(body(board, s))
+            .addContent(body(board, stale, s))
         return Box.Builder().setWidth(expand()).setHeight(expand())
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_TOP)
             .addContent(col.build()).build()
     }
 
     /** Direction and "Updated 07:26". Tap to swap direction. */
-    private fun header(board: Board, s: Scale): LayoutElement {
+    private fun header(board: Board, stale: Boolean, s: Scale): LayoutElement {
+        val at = board.fetchedAt?.let { Fmt.time(it) }
         val offline = board.error == ErrorKind.OFFLINE && board.trains.isNotEmpty()
         val sub = when {
-            offline -> "Offline · from ${Fmt.time(board.fetchedAt!!)}"
+            at == null -> ""
+            offline -> "Offline · from $at"
             board.error != null && board.trains.isEmpty() -> ""
-            board.fetchedAt == null -> ""
-            board.sample -> "Sample data · ${Fmt.time(board.fetchedAt)}"
-            else -> "Updated ${Fmt.time(board.fetchedAt)}"
+            stale -> "From $at · tap to refresh"
+            board.sample -> "Sample data · $at"
+            else -> "Updated $at"
         }
         return Column.Builder()
-            .setWidth(s.dp(320f))
+            .setWidth(s.dp(340f))
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .setModifiers(clickable(ID_SWAP, ActionBuilders.LoadAction.Builder().build(), "Swap direction"))
             .addContent(text(board.direction.title, s.sp(28f), AMBER, s.dp(34f), bold = true))
-            .addContent(text(sub, s.sp(22f), if (offline) AMBER else GREY_SUB, s.dp(26f)))
+            .addContent(text(sub, s.sp(22f), if (offline || stale) AMBER else GREY_SUB, s.dp(26f)))
             .build()
     }
 
-    private fun body(board: Board, s: Scale): LayoutElement {
+    private fun body(board: Board, stale: Boolean, s: Scale): LayoutElement {
         val openApp = ActionBuilders.LaunchAction.Builder().setAndroidActivity(
             ActionBuilders.AndroidActivity.Builder()
                 .setPackageName(packageName)
                 .setClassName(TrainActivity::class.java.name)
                 .build()
         ).build()
-        val retry = ActionBuilders.LoadAction.Builder().build()
+        val refresh = ActionBuilders.LoadAction.Builder().build()
         val col = Column.Builder().setWidth(s.dp(360f))
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
 
@@ -166,10 +161,11 @@ class TrainTileService : TileService() {
             board.trains.isNotEmpty() -> {
                 val offline = board.error != null
                 val rows = if (offline) ROWS - 1 else ROWS
-                board.trains.take(rows).forEach { col.addContent(row(it, s, dim = offline)) }
+                board.trains.take(rows).forEach { col.addContent(row(it, s, dim = offline || stale)) }
                 if (offline) col.addContent(text("Tap to retry", s.sp(18f), GREY_SUB, s.dp(50f)))
                 col.setModifiers(
-                    if (offline) clickable(ID_RETRY, retry, "Retry") else clickable(ID_OPEN, openApp, "Open the train list")
+                    if (offline || stale) clickable(ID_REFRESH, refresh, "Refresh trains")
+                    else clickable(ID_OPEN, openApp, "Open the train list")
                 )
             }
             board.error != null -> {
@@ -183,7 +179,7 @@ class TrainTileService : TileService() {
                 col.addContent(text(reason, s.sp(22f), GREY_SUB, s.dp(30f)))
                 col.addContent(Spacer.Builder().setHeight(s.dp(100f)).build())
                 col.addContent(text("Tap to retry", s.sp(18f), GREY_SUB, s.dp(30f)))
-                col.setModifiers(clickable(ID_RETRY, retry, "Retry"))
+                col.setModifiers(clickable(ID_REFRESH, refresh, "Retry"))
             }
             else -> {
                 col.addContent(Spacer.Builder().setHeight(s.dp(70f)).build())
@@ -195,7 +191,10 @@ class TrainTileService : TileService() {
         return col.build()
     }
 
-    /** `07:29  +43  P4  34m`, columns as in design/tile.svg (x 69 | 257 | 323 | 411 on the 480 canvas). */
+    /**
+     * `07:29  +43  P13  34m`. Columns on the 480 canvas: time 69-175, delay to 245, platform to 331, duration to
+     * 411. The platform column is wider than in design/tile.svg so Euston's two-digit platforms fit.
+     */
     private fun row(t: Departure, s: Scale, dim: Boolean): LayoutElement {
         val timeColor = when (t.status) {
             Status.ON_TIME -> WHITE
@@ -214,13 +213,19 @@ class TrainTileService : TileService() {
         fun c(color: Int) = if (dim) (color and 0x00FFFFFF) or (0x99 shl 24) else color
         val size = s.sp(36f)
         val h = s.dp(50f)
-        return Row.Builder()
+        val r = Row.Builder()
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
-            .addContent(cell(Fmt.time(if (t.status == Status.LATE) t.effectiveDep else t.scheduledDep), size, c(timeColor), s.dp(106f), h, start = true))
-            .addContent(cell(delay, size, c(timeColor), s.dp(82f), h, start = false))
-            .addContent(cell(platform, size, c(GREY_PLATFORM), s.dp(66f), h, start = false))
-            .addContent(cell(duration, size, c(WHITE), s.dp(88f), h, start = false))
-            .build()
+            .addContent(cell(Fmt.dep(t), size, c(timeColor), s.dp(106f), h, start = true))
+        if (cancelled) {
+            // "Canc" is wider than the delay column; the platform column is empty for a cancelled train.
+            r.addContent(Spacer.Builder().setWidth(s.dp(12f)).build())
+            r.addContent(cell(delay, size, c(timeColor), s.dp(224f), h, start = true))
+        } else {
+            r.addContent(cell(delay, size, c(timeColor), s.dp(70f), h, start = false))
+            r.addContent(cell(platform, size, c(GREY_PLATFORM), s.dp(86f), h, start = false))
+            r.addContent(cell(duration, size, c(WHITE), s.dp(80f), h, start = false))
+        }
+        return r.build()
     }
 
     private fun cell(value: String, size: androidx.wear.protolayout.DimensionBuilders.SpProp, color: Int,
@@ -256,7 +261,10 @@ class TrainTileService : TileService() {
         private const val RESOURCES_VERSION = "1"
         private const val ROWS = 6
         const val ID_SWAP = "swap"
-        const val ID_RETRY = "retry"
+        const val ID_REFRESH = "refresh"
+
+        /** After this the tile's list dims and asks for a tap to refresh. */
+        const val STALE_MS = 5 * 60_000L
         const val ID_OPEN = "open"
 
         private const val WHITE = 0xFFFFFFFF.toInt()
@@ -266,11 +274,5 @@ class TrainTileService : TileService() {
         private const val GREY_SUB = 0xFFB3B3B3.toInt()
         private const val GREY_PLATFORM = 0xFF999999.toInt()
 
-        @Volatile private var lastEnter = 0L
-        @Volatile private var lastLeave = 0L
-
-        /** On screen: entered and not left since (with a 10-minute safety limit). */
-        fun isVisible(now: Long = System.currentTimeMillis()) =
-            lastEnter > lastLeave && now - lastEnter < 10 * 60_000
     }
 }
